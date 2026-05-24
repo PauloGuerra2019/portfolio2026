@@ -64,6 +64,10 @@ graph TD
   * **Função:** Códigos em linguagem M para conexão direta e parametrizada entre o Power BI Desktop e o cluster Databricks SQL Endpoints.
 * **[04_dax_semantic_model.dax](file:///c:/Users/Pauli/Downloads/portfolio/04_dax_semantic_model.dax)**
   * **Função:** Definição física dos relacionamentos do Modelo Estrela (Star Schema), script de criação da tabela de dimensão calendário (`dCalendario`) e todas as medidas analíticas estruturadas (Inteligência de Tempo, Churn Móvel, Taxa de SLA e inventário).
+* **[docker-compose.yml](file:///c:/Users/Pauli/Downloads/portfolio/docker-compose.yml)**
+  * **Função:** Arquivo de orquestração Docker para rodar um banco de dados PostgreSQL localmente de forma limpa.
+* **[05_populate_postgresql_data.sql](file:///c:/Users/Pauli/Downloads/portfolio/05_populate_postgresql_data.sql)**
+  * **Função:** Script SQL para popular o banco de dados PostgreSQL local com dados fictícios para validação das queries de extração.
 
 ---
 
@@ -93,11 +97,14 @@ O painel é estruturado em **3 telas (Visões)** focadas em personas distintas:
 
 ## 5. Como Reproduzir e Utilizar
 
-1. **Camada de Dados Transacional:**
-   Use o script [01_db_extraction_queries.sql](file:///c:/Users/Pauli/Downloads/portfolio/01_db_extraction_queries.sql) para estruturar seu banco SQL Server ou PostgreSQL de origem. Ele criará as tabelas e as queries que alimentam o Data Lake.
-   
+1. **Camada de Dados Transacional (PostgreSQL via Docker):**
+   * Certifique-se de que o Docker Desktop está aberto e rodando.
+   * No terminal do projeto, suba o contêiner: `docker compose up -d`
+   * Importe o esquema de tabelas: `Get-Content 01_db_extraction_queries.sql | docker exec -i pg-telecom psql -U postgres -d telecom_db -v data_corte="'2000-01-01'"`
+   * Popule o banco com dados de teste: `Get-Content 05_populate_postgresql_data.sql | docker exec -i pg-telecom psql -U postgres -d telecom_db`
+
 2. **Executar o Pipeline no Databricks:**
-   Crie um novo notebook no seu Databricks e importe o arquivo [02_databricks_etl_pyspark.py](file:///c:/Users/Pauli/Downloads/portfolio/02_databricks_etl_pyspark.py). Você pode executá-lo imediatamente; ele irá criar a base simulada localmente e salvar os resultados da camada Gold na pasta de cache `/tmp/telecom_gold/` no formato Delta.
+   * Crie um novo notebook no seu Databricks e importe o arquivo [02_databricks_etl_pyspark.py](file:///c:/Users/Pauli/Downloads/portfolio/02_databricks_etl_pyspark.py). Você pode executá-lo imediatamente; ele irá criar a base simulada localmente e salvar os resultados da camada Gold na pasta de cache `/tmp/telecom_gold/` no formato Delta.
 
 3. **Configurar Conexão no Power BI:**
    * Crie os parâmetros `pServerHost` e `pHTTPPath` no Power Query do seu Power BI Desktop.
