@@ -1,0 +1,187 @@
+-- ==========================================================================================
+// PROJETO DE PORTFÓLIO: TELECOM ANALYTICS (OPERAÇÕES, CHURN E ESTOQUE)
+// ARQUIVO 04: DAX SEMANTIC MODEL & MEASURES
+// AUTOR: Especialista em Power BI & Data Engineering
+// OBJETIVO: Definir o modelo de dados dimensional, relacionamentos e catálogo de medidas
+//           DAX avançadas estruturado para versionamento e importação.
+// ==========================================================================================
+
+/*
+  MODELAGEM STAR SCHEMA (RELACIONAMENTOS):
+  ------------------------------------------------------------------------------------------
+  - dCalendario[Date]         1 --- *  fVisitas[data_referencia_key]    (Ativo)
+  - dCalendario[Date]         1 --- *  fConsumo[data_consumo_key]       (Ativo)
+  - dClientes[sk_cliente]     1 --- *  fVisitas[fk_cliente]             (Ativo)
+  - dMateriais[sk_material]   1 --- *  fConsumo[fk_material]            (Ativo)
+  - fVisitas[sk_visita]       1 --- *  fConsumo[fk_visita]              (Ativo)
+  ------------------------------------------------------------------------------------------
+*/
+
+// ==========================================================================================
+// SEÇÃO 1: TABELA DE DIMENSÃO CALENDÁRIO DINÂMICA (DAX)
+// ==========================================================================================
+/*
+  Criação da tabela 'dCalendario' no Power BI via modelagem (Nova Tabela):
+*/
+dCalendario = 
+VAR MinAno = YEAR(MIN(fat_visitas[data_agendamento]))
+VAR MaxAno = YEAR(MAX(fat_visitas[data_agendamento]))
+RETURN
+ADDCOLUMNS(
+    CALENDAR(DATE(MinAno, 1, 1), DATE(MaxAno, 12, 31)),
+    "Ano", YEAR([Date]),
+    "Trimestre", "T" & INT(FORMAT([Date], "q")),
+    "MesNum", MONTH([Date]),
+    "NomeMes", FORMAT([Date], "MMMM"),
+    "AnoMesNum", INT(FORMAT([Date], "YYYYMM")),
+    "AnoMesNome", FORMAT([Date], "MMM/YYYY"),
+    "DiaSemanaNum", WEEKDAY([Date]),
+    "DiaSemanaNome", FORMAT([Date], "dddd"),
+    "Bimestre", CEILING(MONTH([Date]) / 2, 1) & "º Bimestre"
+)
+
+
+// ==========================================================================================
+// SEÇÃO 2: CATÁLOGO DE MEDIDAS DAX (POR GRUPOS DE NEGÓCIO)
+// ==========================================================================================
+
+// ------------------------------------------------------------------------------------------
+// GRUPO 1: CLIENTES & CHURN ANALYTICS
+// ------------------------------------------------------------------------------------------
+
+Total Clientes = 
+DISTINCTCOUNT(dim_clientes[sk_cliente])
+
+Clientes Ativos = 
+CALCULATE(
+    [Total Clientes],
+    dim_clientes[status_contrato] = "Ativo"
+)
+
+Clientes Cancelados = 
+CALCULATE(
+    [Total Clientes],
+    dim_clientes[status_contrato] = "Cancelado"
+)
+
+Taxa de Churn = 
+DIVIDE(
+    [Clientes Cancelados],
+    [Total Clientes],
+    0
+)
+
+// Churn Móvel dos últimos 12 meses (Rolling Churn Rate)
+Taxa Churn Movel 12M = 
+VAR DataMax = MAX(dCalendario[Date])
+VAR InicioPeriodo = EDATE(DataMax, -12)
+VAR ClientesNoPeriodo = 
+    CALCULATE(
+        [Total Clientes],
+        REMOVEFILTERS(dCalendario),
+        dim_clientes[data_adesao] <= DataMax
+    )
+VAR CanceladosNoPeriodo = 
+    CALCULATE(
+        [Clientes Cancelados],
+        REMOVEFILTERS(dCalendario),
+        dCalendario[Date] >= InicioPeriodo && dCalendario[Date] <= DataMax
+    )
+RETURN
+    DIVIDE(CanceladosNoPeriodo, ClientesNoPeriodo, 0)
+
+Receita Recorrente Mensal (MRR) = 
+SUMX(
+    FILTER(dim_clientes, dim_clientes[status_contrato] = "Ativo"),
+    dim_clientes[valor_mensalidade]
+)
+
+NPS Medio = 
+VAR ClientesComNPS = CALCULATE([Total Clientes], NOT(ISBLANK(dim_clientes[nps_historico])))
+VAR PontuacaoTotalNPS = SUM(dim_clientes[nps_historico])
+RETURN
+    DIVIDE(PontuacaoTotalNPS, ClientesComNPS, BLANK())
+
+
+// ------------------------------------------------------------------------------------------
+// GRUPO 2: OPERAÇÕES DE CAMPO & SLA Compliance
+// ------------------------------------------------------------------------------------------
+
+Total Visitas = 
+COUNT(fat_visitas[sk_visita])
+
+Visitas Concluidas = 
+CALCULATE(
+    [Total Visitas],
+    fat_visitas[status_visita] = "Concluída"
+)
+
+Visitas Canceladas = 
+CALCULATE(
+    [Total Visitas],
+    fat_visitas[status_visita] = "Cancelada"
+)
+
+Taxa Cancelamento Visitas = 
+DIVIDE(
+    [Visitas Canceladas],
+    [Total Visitas],
+    0
+)
+
+Visitas Dentro SLA = 
+CALCULATE(
+    [Total Visitas],
+    fat_visitas[is_sla_compliance] = 1
+)
+
+SLA Compliance Rate = 
+DIVIDE(
+    [Visitas Dentro SLA],
+    [Visitas Concluidas],
+    0
+)
+
+Tempo Medio Deslocamento (Minutos) = 
+AVERAGE(fat_visitas[tempo_deslocamento_minutos])
+
+Tempo Medio Atendimento (MTTR - Minutos) = 
+AVERAGE(fat_visitas[tempo_atendimento_minutos])
+
+Tempo Medio Resolucao (Horas) = 
+AVERAGE(fat_visitas[tempo_resolucao_horas])
+
+
+// ------------------------------------------------------------------------------------------
+// GRUPO 3: CONSUMO DE MATERIAIS & ESTOQUE
+// ------------------------------------------------------------------------------------------
+
+Valor Total Estoque Físico = 
+SUM(dim_materiais[valor_total_inventario])
+
+Custo Total Consumido = 
+SUM(fat_consumo[custo_total_consumo])
+
+Quantidade Total Consumida = 
+SUM(fat_consumo[quantidade_consumida])
+
+Custo Consumo Medio por Visita = 
+DIVIDE(
+    [Custo Total Consumido],
+    [Visitas Concluidas],
+    0
+)
+
+// Indicador Alerta: Materiais Sem Estoque
+Materiais Sem Estoque = 
+CALCULATE(
+    DISTINCTCOUNT(dim_materiais[sk_material]),
+    dim_materiais[quantidade_disponivel] = 0
+)
+
+// Indicador Alerta: Materiais Necessitando Reabastecimento Urgente
+Materiais Reposicao Urgente = 
+CALCULATE(
+    DISTINCTCOUNT(dim_materiais[sk_material]),
+    dim_materiais[status_estoque] = "Necessita Reabastecimento Urgente"
+)
