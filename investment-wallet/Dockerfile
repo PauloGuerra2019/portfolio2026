@@ -1,6 +1,6 @@
 FROM rust:1.89-bookworm AS builder
 WORKDIR /app
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml ./
 COPY src ./src
 COPY migrations ./migrations
 RUN cargo build --release
